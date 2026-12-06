@@ -5,8 +5,6 @@ import os
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["OMP_NUM_THREADS"] = "1"
 
-import threading
-import webbrowser
 from pathlib import Path
 
 import joblib
@@ -97,6 +95,67 @@ def model_code(key):
     )
 
 
+@app.route("/curve")
+def model_curve():
+    """Return predictions from the bundled models across a demand/supply sweep."""
+    try:
+        supply = float(request.args.get("supply", 50))
+        temp_c = float(request.args.get("temp_c", 22))
+        rain = int(request.args.get("rain", 0))
+        weekend = int(request.args.get("weekend", 0))
+    except (TypeError, ValueError):
+        return jsonify(error="Curve inputs must be numeric."), 400
+
+    if not np.isfinite(supply) or supply <= 0:
+        return jsonify(error="Supply must be a finite number greater than 0."), 400
+    if not np.isfinite(temp_c):
+        return jsonify(error="Temperature must be a finite number."), 400
+    if rain not in (0, 1) or weekend not in (0, 1):
+        return jsonify(error="Rain and weekend must each be 0 or 1."), 400
+
+    ratios = np.linspace(0.2, 1.86, 40)
+    day_of_week = 5 if weekend else 2
+    rows = [build_features(float(ratio * supply), supply, temp_c, rain, day_of_week) for ratio in ratios]
+    features_frame = pd.concat(rows, ignore_index=True)
+
+    curves = []
+    for key, model_info in MODELS.items():
+        raw = np.asarray(
+            model_info["model"].predict(features_frame[model_info["features"]]),
+            dtype=float,
+        )
+        values = [
+            {"ratio": round(float(ratio), 3), "multiplier": round(max(float(prediction), 1.0), 4)}
+            for ratio, prediction in zip(ratios, raw)
+        ]
+        curves.append({"key": key, "label": model_info["label"], "values": values})
+
+    importance = []
+    tree_info = MODELS.get("tree")
+    if tree_info is not None and hasattr(tree_info["model"], "feature_importances_"):
+        importance = [
+            {"feature": str(name), "value": float(value)}
+            for name, value in zip(
+                tree_info["features"],
+                tree_info["model"].feature_importances_,
+            )
+        ]
+        importance.sort(key=lambda item: item["value"], reverse=True)
+
+    return jsonify(
+        curves=curves,
+        importance=importance,
+        context={
+            "supply": supply,
+            "temp_c": temp_c,
+            "rain": rain,
+            "weekend": weekend,
+            "ratio_min": 0.2,
+            "ratio_max": 1.86,
+        },
+    )
+
+
 @app.route("/predict", methods=["POST"])
 def predict():
     data = request.get_json(silent=True) or {}
@@ -109,6 +168,8 @@ def predict():
     except (KeyError, TypeError, ValueError):
         return jsonify(error="Fill in every field with a number."), 400
 
+    if not np.isfinite([demand, supply, temp_c]).all():
+        return jsonify(error="Demand, supply and temperature must be finite numbers."), 400
     if demand < 0:
         return jsonify(error="Demand can't be negative."), 400
     if supply <= 0:
@@ -144,5 +205,9 @@ def predict():
 
 
 if __name__ == "__main__":
-    threading.Timer(1, lambda: webbrowser.open("http://127.0.0.1:5000")).start()
-    app.run(debug=True, use_reloader=False)
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", "5000")),
+        debug=False,
+        use_reloader=False,
+    )

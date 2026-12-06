@@ -1,20 +1,82 @@
-# ML Projects
+# ML Projects — surge pricing, explained
 
-Four small machine learning projects that predict a **surge multiplier** (how much a price goes up) from demand, supply, weather and day of week.
+An interactive, image-rich project guide for this repository's small machine-learning study: estimating a ride-hailing **surge multiplier** from demand, driver supply, weather and day type.
 
-## Projects
+The project is deliberately shown as a learning prototype. Its saved estimators can produce live predictions, but the source dataset is not included, so the guide does **not** invent historical trends, test scores or sample counts. The graphs in the guide are clearly separated into saved-model inference and evaluation formulas.
 
-### ML_Project
-A notebook that prepares the pricing data (demand, supply, weather, weekend flag) and trains an **SVR** (Support Vector Regression) model with an RBF kernel. It scores the model with MSE, RMSE, MAE and R², compares it against a simple mean baseline, and saves the trained model.
+## Open the interactive guide
 
-### ML_Project_Decision_Tree_saved
-The same data preparation, but with a **Decision Tree Regressor**. It uses the same metrics, shows which features matter most, plots the tree, and saves the trained model.
+The Flask GUI loads the model artifacts included in the repository. It does not need the original CSV for prediction.
 
-### Linear Regression Model
-A single Python script that follows the same steps with a **Linear Regression** model.
+```bash
+python -m pip install flask numpy pandas joblib scikit-learn
+python ml-gui/ML_gui/gui/app.py
+```
 
-### ML_gui
-A small web app ("Surge price estimator") built with Flask. It loads the saved models (Linear Regression, SVR and Decision Tree), lets you enter values and returns a surge estimate. A "View code" button shows the code behind each model.
+Then open `http://localhost:5000`. The guide includes:
 
-## Notes
-- The dataset `pricing_dataset.csv` is not included. The notebooks and training scripts expect it in the same folder. The GUI does not need it.
+- a walkthrough of the data-to-prediction pipeline;
+- the six engineered features and their formulas;
+- explanations of Linear Regression, RBF Support Vector Regression (SVR), and Decision Tree Regression;
+- regression evaluation formulas (MSE, RMSE, MAE and R²);
+- model-generated response curves and saved decision-tree feature importance;
+- a live sandbox that compares each available saved model; and
+- source-code inspection for each model.
+
+## How the project works
+
+1. **Read and filter data.** The notebooks and training code read `pricing_dataset.csv`, parse the hourly timestamp, and keep records from 2023 onward.
+2. **Engineer features.** Build demand/supply ratio, Celsius temperature, log-demand, log-supply and a weekend indicator; keep the rain field.
+3. **Split chronologically.** Sort unique timestamps and use the earlier 80% for training and the later 20% for testing. This preserves temporal order instead of randomly mixing past and future.
+4. **Fit regressors.** Train Linear Regression, an RBF-kernel SVR and a depth-limited Decision Tree Regressor.
+5. **Evaluate and serve.** The notebooks report MSE, RMSE, MAE and R². The Flask app applies the same feature names, returns predictions from available saved models and floors the served multiplier at 1.0×.
+
+### Feature definitions
+
+Let `D` be demand, `S` be available supply, and `Tₖ` be temperature in Kelvin.
+
+| Feature | Construction | Interpretation |
+|---|---|---|
+| `demand_supply_ratio` | `D / S` | Demand pressure; requires `S > 0` |
+| `rain` | Retained from the source data | Weather signal; the GUI presents dry/rain as 0/1 |
+| `temp_c` | `Tₖ − 273.15` | Temperature in Celsius |
+| `log_demand` | `ln(1 + D)` | Compressed demand scale |
+| `log_supply` | `ln(1 + S)` | Compressed supply scale |
+| `is_weekend` | `1(day_of_week ≥ 5)` | Weekend flag as coded in the notebooks |
+
+The target is `surge_multiplier_noisy`, a continuous numeric value. The output is a multiplier, **not a fare in currency**. A rough fare illustration is `base_fare × multiplier`.
+
+### Model and metric formulas
+
+- **Linear Regression:** `ŷ = β₀ + Σⱼ βⱼxⱼ`
+- **RBF SVR kernel:** `K(z, z′) = exp(−γ‖z − z′‖²)`, after standardizing features with `zⱼ = (xⱼ − μⱼ) / σⱼ`.
+- **Decision Tree Regression:** each leaf predicts the mean target among training rows that reach that leaf. The saved tree uses `max_depth=8` and `min_samples_leaf=20`.
+- **MSE:** `(1/n) Σᵢ(yᵢ − ŷᵢ)²`
+- **RMSE:** `√MSE`
+- **MAE:** `(1/n) Σᵢ|yᵢ − ŷᵢ|`
+- **R²:** `1 − Σᵢ(yᵢ − ŷᵢ)² / Σᵢ(yᵢ − ȳ)²`
+
+Lower MSE, RMSE and MAE are better; higher R² is better. R² can be negative on a test set. See the interactive guide for the SVR ε-insensitive loss and a visual interpretation of each metric.
+
+## Repository map
+
+```text
+linear-regression-model/              Linear Regression training script
+ml-project/                            SVR notebook and evaluation workflow
+ml-project-decision-tree-saved/        Decision Tree notebook and visualizations
+ml-gui/ML_gui/gui/                     Flask guide, predictor and saved model artifacts
+```
+
+## Reproducing training and evaluation
+
+The notebooks and training scripts expect `pricing_dataset.csv` in their working directory. The data file is intentionally not included in this repository. Add the authorized source CSV before running notebook cells or the Linear Regression script. Use the original dataset and compatible Python/scikit-learn environment to reproduce model results.
+
+The guide's response graph is generated by querying the **saved model artifacts** across a controlled demand/supply sweep; it is not a plot of test observations or proof of test accuracy. The tree's feature-importance graph is impurity-based and descriptive, not causal.
+
+## Important limitations
+
+- Model performance numbers cannot be independently reproduced here without `pricing_dataset.csv`.
+- The Flask app warns when demand/supply is outside roughly `0.20–1.86` or supply is below 5; estimates beyond the training support can be unreliable.
+- Saved artifacts appear to have been serialized with different scikit-learn versions. Loading may produce compatibility warnings; for reproducible deployment, retrain and save all models under one consistent environment.
+- The training target includes noise. The project does not model fairness, rider impacts, driver behavior or a real pricing policy.
+- Feature importance and response curves describe model behavior, not causal effects.
