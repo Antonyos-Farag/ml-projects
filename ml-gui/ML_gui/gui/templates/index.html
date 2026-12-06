@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Surge price estimator</title>
+  <script>
+    /* Apply the saved theme before the page paints, so it doesn't flash */
+    try {
+      var t = localStorage.getItem("theme");
+      if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+    } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch theme">
+    <svg class="icon icon-moon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <path fill="currentColor" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
+    </svg>
+    <svg class="icon icon-sun" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+      <circle cx="12" cy="12" r="4.5" fill="currentColor"/>
+      <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="12" y1="1.8" x2="12" y2="4.2"/><line x1="12" y1="19.8" x2="12" y2="22.2"/>
+        <line x1="1.8" y1="12" x2="4.2" y2="12"/><line x1="19.8" y1="12" x2="22.2" y2="12"/>
+        <line x1="4.8" y1="4.8" x2="6.5" y2="6.5"/><line x1="17.5" y1="17.5" x2="19.2" y2="19.2"/>
+        <line x1="4.8" y1="19.2" x2="6.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="19.2" y2="4.8"/>
+      </g>
+    </svg>
+  </button>
+
+  <main class="layout">
+    <section class="inputs">
+      <h1>Surge price estimator</h1>
+      <p class="lead">Enter what's happening in one zone for one hour. The estimate updates as you move the sliders.</p>
+
+      <form id="form" autocomplete="off">
+        <fieldset class="field">
+          <legend>Model</legend>
+          <div class="segmented">
+            {% for m in models %}
+            <input type="radio" id="m-{{ m.key }}" name="model" value="{{ m.key }}" {% if loop.first %}checked{% endif %}>
+            <label for="m-{{ m.key }}">{{ m.label }}</label>
+            {% endfor %}
+          </div>
+          <button type="button" class="btn code-open" id="code-open">&lt;/&gt; View code</button>
+        </fieldset>
+
+        <div class="field">
+          <div class="slider-head">
+            <label for="demand">Ride requests</label>
+            <output id="demand-out" for="demand">8</output>
+          </div>
+          <input id="demand" name="demand" type="range" min="0" max="100" step="1" value="8">
+        </div>
+
+        <div class="field">
+          <div class="slider-head">
+            <label for="supply">Available drivers</label>
+            <output id="supply-out" for="supply">8</output>
+          </div>
+          <input id="supply" name="supply" type="range" min="1" max="100" step="1" value="8">
+        </div>
+
+        <div class="field">
+          <div class="slider-head">
+            <label for="temp_c">Temperature</label>
+            <output id="temp_c-out" for="temp_c">13 °C</output>
+          </div>
+          <input id="temp_c" name="temp_c" type="range" min="-20" max="45" step="0.5" value="13" data-unit=" °C">
+        </div>
+
+        <fieldset class="field">
+          <legend>Weather</legend>
+          <div class="segmented">
+            <input type="radio" id="dry" name="rain" value="0" checked>
+            <label for="dry">Dry</label>
+            <input type="radio" id="wet" name="rain" value="1">
+            <label for="wet">Rain</label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="day_of_week">Day</label>
+          <select id="day_of_week" name="day_of_week">
+            <option value="0">Monday</option>
+            <option value="1">Tuesday</option>
+            <option value="2">Wednesday</option>
+            <option value="3">Thursday</option>
+            <option value="4">Friday</option>
+            <option value="5">Saturday</option>
+            <option value="6">Sunday</option>
+          </select>
+        </div>
+      </form>
+    </section>
+
+    <section class="meter" aria-live="polite">
+      <p class="meter-label">Estimated multiplier</p>
+      <p class="reading"><span class="times">×</span><span id="value">1.00</span></p>
+
+      <div class="scale" role="img" aria-label="Position of the estimate between 1.0 and 1.8">
+        <div class="scale-fill" id="fill"></div>
+      </div>
+      <div class="scale-ends"><span>1.0</span><span>1.8</span></div>
+
+      <p class="detail" id="detail">Demand is 1.00× supply.</p>
+      <ul class="compare" id="compare"></ul>
+      <p class="notice" id="notice" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="code-dialog" class="code-dialog" aria-labelledby="code-title">
+    <header class="code-head">
+      <h2 id="code-title">Model code</h2>
+      <button type="button" class="btn" id="code-close">Close</button>
+    </header>
+
+    <div class="code-tabs">
+      {% for m in models %}
+      <button type="button" class="btn tab" data-key="{{ m.key }}" aria-pressed="false">{{ m.label }}</button>
+      {% endfor %}
+    </div>
+
+    <div class="code-meta">
+      <span id="code-file" class="code-file"></span>
+      <button type="button" class="btn" id="code-copy">Copy</button>
+    </div>
+
+    <pre class="code-body" tabindex="0"><code id="code-text"></code></pre>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
