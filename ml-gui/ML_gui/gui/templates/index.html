@@ -1,138 +1,404 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Surge price estimator</title>
+  <meta name="theme-color" content="#f3f2ec">
+  <meta name="description" content="An interactive field guide to a machine-learning project that estimates ride-hailing surge multipliers.">
+  <title>SurgeLab — the math behind the moving price</title>
   <script>
-    /* Apply the saved theme before the page paints, so it doesn't flash */
     try {
-      var t = localStorage.getItem("theme");
-      if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
-    } catch (e) {}
+      const savedTheme = localStorage.getItem("surge-theme");
+      if (savedTheme === "dark" || savedTheme === "light") document.documentElement.dataset.theme = savedTheme;
+    } catch (error) {}
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='project.css') }}">
 </head>
 <body>
-  <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false" aria-label="Switch to dark mode" title="Switch theme">
-    <svg class="icon icon-moon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      <path fill="currentColor" d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
-    </svg>
-    <svg class="icon icon-sun" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-      <circle cx="12" cy="12" r="4.5" fill="currentColor"/>
-      <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <line x1="12" y1="1.8" x2="12" y2="4.2"/><line x1="12" y1="19.8" x2="12" y2="22.2"/>
-        <line x1="1.8" y1="12" x2="4.2" y2="12"/><line x1="19.8" y1="12" x2="22.2" y2="12"/>
-        <line x1="4.8" y1="4.8" x2="6.5" y2="6.5"/><line x1="17.5" y1="17.5" x2="19.2" y2="19.2"/>
-        <line x1="4.8" y1="19.2" x2="6.5" y2="17.5"/><line x1="17.5" y1="6.5" x2="19.2" y2="4.8"/>
-      </g>
-    </svg>
-  </button>
+  <div class="scroll-progress" aria-hidden="true"><span id="scroll-progress-fill"></span></div>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="SurgeLab, back to the top">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span>surge<span class="brand-light">lab</span></span>
+      <span class="brand-divider"></span>
+      <span class="brand-caption">FIELD NOTES 01</span>
+    </a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="#story">The idea</a>
+      <a href="#pipeline">Pipeline</a>
+      <a href="#models">Models</a>
+      <a href="#math">The math</a>
+      <a href="#graphs">Graphs</a>
+    </nav>
+    <div class="header-actions">
+      <a class="nav-cta" href="#lab">Open the lab <span aria-hidden="true">↘</span></a>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-label="Switch to dark mode" aria-pressed="false" title="Switch theme">
+        <svg class="theme-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 1.8v2.1m0 16.2v2.1M1.8 12h2.1m16.2 0h2.1M4.8 4.8l1.5 1.5m11.4 11.4 1.5 1.5m0-14.4-1.5 1.5M6.3 17.7l-1.5 1.5"/></svg>
+        <svg class="theme-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.2A8.8 8.8 0 0 1 8.8 3.5 9 9 0 1 0 20.5 15.2Z"/></svg>
+      </button>
+    </div>
+  </header>
 
-  <main class="layout">
-    <section class="inputs">
-      <h1>Surge price estimator</h1>
-      <p class="lead">Enter what's happening in one zone for one hour. The estimate updates as you move the sliders.</p>
-
-      <form id="form" autocomplete="off">
-        <fieldset class="field">
-          <legend>Model</legend>
-          <div class="segmented">
-            {% for m in models %}
-            <input type="radio" id="m-{{ m.key }}" name="model" value="{{ m.key }}" {% if loop.first %}checked{% endif %}>
-            <label for="m-{{ m.key }}">{{ m.label }}</label>
-            {% endfor %}
-          </div>
-          <button type="button" class="btn code-open" id="code-open">&lt;/&gt; View code</button>
-        </fieldset>
-
-        <div class="field">
-          <div class="slider-head">
-            <label for="demand">Ride requests</label>
-            <output id="demand-out" for="demand">8</output>
-          </div>
-          <input id="demand" name="demand" type="range" min="0" max="100" step="1" value="8">
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <img class="hero-photo" src="{{ url_for('static', filename='city-surge-hero.jpg') }}" alt="A city at blue hour, with traffic moving through illuminated streets">
+      <div class="hero-shade"></div>
+      <div class="hero-content">
+        <div class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> MACHINE LEARNING / PROJECT EXPLAINER</div>
+        <h1 id="hero-title">A city in motion.<br><em>A model in the loop.</em></h1>
+        <p class="hero-intro">Inside a small machine-learning system that turns demand, driver supply and weather into a ride-hailing surge multiplier — and makes every step easier to inspect.</p>
+        <div class="hero-actions">
+          <a class="button button-lime" href="#story">Explore the project <span aria-hidden="true">↓</span></a>
+          <a class="hero-text-link" href="#lab">Try a live estimate <span aria-hidden="true">↗</span></a>
         </div>
-
-        <div class="field">
-          <div class="slider-head">
-            <label for="supply">Available drivers</label>
-            <output id="supply-out" for="supply">8</output>
-          </div>
-          <input id="supply" name="supply" type="range" min="1" max="100" step="1" value="8">
-        </div>
-
-        <div class="field">
-          <div class="slider-head">
-            <label for="temp_c">Temperature</label>
-            <output id="temp_c-out" for="temp_c">13 °C</output>
-          </div>
-          <input id="temp_c" name="temp_c" type="range" min="-20" max="45" step="0.5" value="13" data-unit=" °C">
-        </div>
-
-        <fieldset class="field">
-          <legend>Weather</legend>
-          <div class="segmented">
-            <input type="radio" id="dry" name="rain" value="0" checked>
-            <label for="dry">Dry</label>
-            <input type="radio" id="wet" name="rain" value="1">
-            <label for="wet">Rain</label>
-          </div>
-        </fieldset>
-
-        <div class="field">
-          <label for="day_of_week">Day</label>
-          <select id="day_of_week" name="day_of_week">
-            <option value="0">Monday</option>
-            <option value="1">Tuesday</option>
-            <option value="2">Wednesday</option>
-            <option value="3">Thursday</option>
-            <option value="4">Friday</option>
-            <option value="5">Saturday</option>
-            <option value="6">Sunday</option>
-          </select>
-        </div>
-      </form>
+      </div>
+      <div class="hero-footer">
+        <span>SUPERVISED REGRESSION <span class="hero-sep">/</span> MOBILITY PRICING</span>
+        <span class="hero-scroll">SCROLL TO EXPLORE <span aria-hidden="true">↓</span></span>
+      </div>
+      <div class="hero-index" aria-hidden="true">01—06</div>
     </section>
 
-    <section class="meter" aria-live="polite">
-      <p class="meter-label">Estimated multiplier</p>
-      <p class="reading"><span class="times">×</span><span id="value">1.00</span></p>
-
-      <div class="scale" role="img" aria-label="Position of the estimate between 1.0 and 1.8">
-        <div class="scale-fill" id="fill"></div>
+    <section class="section story-section" id="story" aria-labelledby="story-title">
+      <div class="section-rail"><span>01</span><span class="rail-line"></span><span>THE IDEA</span></div>
+      <div class="story-main">
+        <p class="eyebrow"><span class="eyebrow-dot"></span> THE QUESTION</p>
+        <h2 id="story-title">When rides are scarce,<br>what should a trip cost?</h2>
+        <div class="story-copy-grid">
+          <p class="story-lead">This repository explores one practical regression problem: estimate a <strong>surge multiplier</strong> from the conditions around a ride request.</p>
+          <p>The model sees demand, available supply, weather, temperature and day type. It learns from historical examples, then predicts a multiplier — not a currency fare. Multiply the estimate by a base fare to get an illustrative fare estimate.</p>
+        </div>
+        <div class="fact-strip" aria-label="Project at a glance">
+          <div><strong>06</strong><span>engineered input features</span></div>
+          <div><strong>03</strong><span>regression approaches</span></div>
+          <div><strong>80 / 20</strong><span>chronological train / test split</span></div>
+          <div><strong>≥ 1.0×</strong><span>serving-time prediction floor</span></div>
+        </div>
+        <p class="small-note"><span class="note-icon" aria-hidden="true">i</span> The target is <code>surge_multiplier_noisy</code>. The project is a learning prototype, not a production pricing policy or a causal model.</p>
       </div>
-      <div class="scale-ends"><span>1.0</span><span>1.8</span></div>
+    </section>
 
-      <p class="detail" id="detail">Demand is 1.00× supply.</p>
-      <ul class="compare" id="compare"></ul>
-      <p class="notice" id="notice" hidden></p>
+    <section class="photo-story" aria-label="Urban signals that shape a ride estimate">
+      <article class="photo-panel photo-rain">
+        <img src="{{ url_for('static', filename='rain-demand.jpg') }}" alt="People waiting on a wet city street as evening traffic passes" loading="lazy">
+        <div class="photo-gradient"></div>
+        <div class="photo-content">
+          <span class="photo-index">SIGNAL 01 / WEATHER</span>
+          <h3>One rainy evening.<br>A different demand pattern.</h3>
+          <p>Rain is passed into the model as a feature. The serving interface represents it as dry or rain.</p>
+        </div>
+      </article>
+      <article class="photo-panel photo-supply">
+        <img src="{{ url_for('static', filename='driver-supply.jpg') }}" alt="A driver beside a car at an urban pickup point in warm evening light" loading="lazy">
+        <div class="photo-gradient"></div>
+        <div class="photo-content">
+          <span class="photo-index">SIGNAL 02 / SUPPLY</span>
+          <h3>More requests.<br>Fewer available drivers.</h3>
+          <p>The demand-to-supply ratio compresses that pressure into one useful signal.</p>
+        </div>
+      </article>
+      <p class="photo-caption">EDITORIAL VISUALS — these photographs set the scene; they are not records from the project dataset.</p>
+    </section>
+
+    <section class="section pipeline-section" id="pipeline" aria-labelledby="pipeline-title">
+      <div class="section-rail"><span>02</span><span class="rail-line"></span><span>THE PIPELINE</span></div>
+      <div class="section-content">
+        <div class="section-heading-row">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-dot"></span> FROM CSV TO ESTIMATE</p>
+            <h2 id="pipeline-title">A five-step trip<br>through the data.</h2>
+          </div>
+          <p class="section-aside">The notebooks and saved GUI models share a feature recipe. Dates are kept in order so the test set represents later time periods.</p>
+        </div>
+        <div class="pipeline-grid">
+          <article class="pipeline-card reveal">
+            <span class="step-number">01</span>
+            <span class="step-glyph" aria-hidden="true">⌁</span>
+            <h3>Start with hourly context</h3>
+            <p>Read <code>pricing_dataset.csv</code>, parse the hour and keep records from 2023 onward.</p>
+            <span class="step-tag">SOURCE DATA</span>
+          </article>
+          <article class="pipeline-card reveal">
+            <span class="step-number">02</span>
+            <span class="step-glyph" aria-hidden="true">ƒ</span>
+            <h3>Build six signals</h3>
+            <p>Convert temperature, derive demand pressure, log-scale counts and mark weekends.</p>
+            <span class="step-tag">FEATURE ENGINEERING</span>
+          </article>
+          <article class="pipeline-card reveal">
+            <span class="step-number">03</span>
+            <span class="step-glyph" aria-hidden="true">◷</span>
+            <h3>Split by time</h3>
+            <p>Sort unique timestamps: the earlier 80% trains the model; the later 20% tests it.</p>
+            <span class="step-tag">NO RANDOM SHUFFLE</span>
+          </article>
+          <article class="pipeline-card reveal">
+            <span class="step-number">04</span>
+            <span class="step-glyph" aria-hidden="true">∿</span>
+            <h3>Fit three regressors</h3>
+            <p>Compare a linear rule, a nonlinear support-vector model and a decision tree.</p>
+            <span class="step-tag">MODEL FITTING</span>
+          </article>
+          <article class="pipeline-card reveal">
+            <span class="step-number">05</span>
+            <span class="step-glyph" aria-hidden="true">↗</span>
+            <h3>Predict a multiplier</h3>
+            <p>Serve a model estimate, floor it at 1.0× and flag inputs outside the known range.</p>
+            <span class="step-tag">INFERENCE</span>
+          </article>
+        </div>
+        <div class="timeline-note"><span class="timeline-dot"></span><span><strong>Why time order matters</strong> — a random split can let future patterns leak into training. A chronological holdout is a closer test of “learn from the past, predict the next period.”</span></div>
+      </div>
+    </section>
+
+    <section class="features-section" aria-labelledby="features-title">
+      <div class="features-topline"><span>FEATURE ENGINEERING / 06 VARIABLES</span><span>SCROLL TO DECODE <span aria-hidden="true">↓</span></span></div>
+      <div class="features-heading">
+        <p class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> WHAT THE MODEL SEES</p>
+        <h2 id="features-title">Raw context,<br><em>useful signals.</em></h2>
+        <p>Each row in the training table becomes a compact feature vector, <code>x ∈ ℝ⁶</code>.</p>
+      </div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="feature-num">01</span><div><h3>Demand / supply</h3><code class="formula">r = D / S</code><p>Requests divided by available drivers. Requires <code>S &gt; 0</code>.</p></div><span class="feature-kind">PRESSURE</span></article>
+        <article class="feature-card"><span class="feature-num">02</span><div><h3>Rain</h3><code class="formula">x₂ = rain</code><p>The raw rain field is retained. The GUI encodes the user choice as 0 or 1.</p></div><span class="feature-kind">WEATHER</span></article>
+        <article class="feature-card"><span class="feature-num">03</span><div><h3>Temperature</h3><code class="formula">T<sub>C</sub> = T<sub>K</sub> − 273.15</code><p>Convert Kelvin to Celsius before passing it to a model.</p></div><span class="feature-kind">WEATHER</span></article>
+        <article class="feature-card"><span class="feature-num">04</span><div><h3>Log demand</h3><code class="formula">d = ln(1 + D)</code><p>Compresses large counts so changes across scales are easier to learn.</p></div><span class="feature-kind">TRANSFORM</span></article>
+        <article class="feature-card"><span class="feature-num">05</span><div><h3>Log supply</h3><code class="formula">s = ln(1 + S)</code><p>Applies the same log-one-plus transform to available supply.</p></div><span class="feature-kind">TRANSFORM</span></article>
+        <article class="feature-card"><span class="feature-num">06</span><div><h3>Weekend flag</h3><code class="formula">w = 𝟙[day ≥ 5]</code><p>Code maps day indices 5–6 to 1; indices 0–4 map to 0.</p></div><span class="feature-kind">CALENDAR</span></article>
+      </div>
+      <div class="feature-footnote"><span class="footnote-star">*</span><span>Feature names and transforms are read from the repository. The exact units and value distribution of <code>rain</code> depend on the missing source CSV.</span></div>
+    </section>
+
+    <section class="section models-section" id="models" aria-labelledby="models-title">
+      <div class="section-rail"><span>03</span><span class="rail-line"></span><span>THE MODELS</span></div>
+      <div class="section-content">
+        <div class="section-heading-row">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-dot"></span> THREE WAYS TO LEARN</p>
+            <h2 id="models-title">Same signals.<br>Different assumptions.</h2>
+          </div>
+          <p class="section-aside">The useful question is not “which algorithm sounds smartest?” It is which one generalizes best on a later time period — measured with the same holdout and metrics.</p>
+        </div>
+        <div class="model-grid">
+          {% for model in models %}
+          <article class="model-card {% if model.key == 'svr' %}model-featured{% endif %}" data-model-card="{{ model.key }}">
+            <div class="model-card-top"><span class="model-index">0{{ loop.index }}</span><span class="model-status"><i></i> SAVED MODEL</span></div>
+            {% if model.key == 'linear' %}
+              <p class="model-type">THE TRANSPARENT BASELINE</p>
+              <h3>{{ model.label }}</h3>
+              <p class="model-description">Fits one coefficient per feature. Easy to inspect, but its learned response is linear in the engineered features.</p>
+              <div class="model-equation">f(x) = β<sub>0</sub> + Σ β<sub>j</sub>x<sub>j</sub></div>
+              <div class="model-meta"><span>Fast fit</span><span>Coefficients</span><span>Linear shape</span></div>
+            {% elif model.key == 'svr' %}
+              <p class="model-type">THE FLEXIBLE CURVE</p>
+              <h3>{{ model.label }} <span class="featured-chip">RBF</span></h3>
+              <p class="model-description">An ε-insensitive support-vector regressor with an RBF kernel. Scaling is fitted inside the pipeline.</p>
+              <div class="model-equation">K(z, z′) = exp(−γ‖z − z′‖²)</div>
+              <div class="model-meta"><span>C = 1</span><span>ε = 0.02</span><span>γ = scale</span></div>
+            {% elif model.key == 'tree' %}
+              <p class="model-type">THE RULE BUILDER</p>
+              <h3>{{ model.label }}</h3>
+              <p class="model-description">Partitions feature space into if/then regions and predicts a leaf average. The saved tree is depth-limited.</p>
+              <div class="model-equation">ŷ(x) = mean(y in leaf(x))</div>
+              <div class="model-meta"><span>Max depth = 8</span><span>Leaf ≥ 20</span><span>Rule-based</span></div>
+            {% else %}
+              <p class="model-type">REGRESSION MODEL</p><h3>{{ model.label }}</h3>
+              <p class="model-description">A saved estimator trained on the project's engineered feature set.</p>
+              <div class="model-equation">ŷ = f(x)</div>
+              <div class="model-meta"><span>Saved artifact</span><span>Regression</span></div>
+            {% endif %}
+            <div class="model-card-actions">
+              <button type="button" class="model-try" data-use-model="{{ model.key }}">Try this model <span aria-hidden="true">↘</span></button>
+              <button type="button" class="code-link" data-open-code="{{ model.key }}">View training code <span aria-hidden="true">↗</span></button>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+        <div class="model-callout"><span class="callout-mark">↳</span><p><strong>At serving time:</strong> the GUI applies the same six feature names, asks each available saved model for a prediction, then returns <code>max(raw prediction, 1.0)</code>. The UI can compare models side by side.</p></div>
+      </div>
+    </section>
+
+    <section class="math-section" id="math" aria-labelledby="math-title">
+      <div class="math-topline"><span>04 / THE MATH</span><span>FROM FEATURES TO A NUMBER</span></div>
+      <div class="math-intro">
+        <p class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> A SMALL REGRESSION PRIMER</p>
+        <h2 id="math-title">The formulas<br>behind the estimate.</h2>
+        <p>Every estimator receives the same feature vector. Each learns a different function <code>f</code> that maps those inputs to a continuous target.</p>
+      </div>
+      <div class="math-cards">
+        <article class="math-card math-card-wide">
+          <span class="math-label">01 / FEATURE VECTOR</span>
+          <div class="equation equation-large">x = [D/S, rain, T<sub>C</sub>, ln(1 + D), ln(1 + S), w]</div>
+          <p>Here <code>D</code> is demand, <code>S</code> is supply, <code>T<sub>C</sub></code> is temperature in Celsius and <code>w</code> is the weekend indicator.</p>
+        </article>
+        <article class="math-card">
+          <span class="math-label">02 / SUPPORT VECTOR REGRESSION</span>
+          <div class="equation">L<sub>ε</sub>(y, f(x)) = max(0, |y − f(x)| − ε)</div>
+          <p>Errors inside the ε-tube incur no loss. Outside it, the SVR balances model flatness against penalized deviations.</p>
+          <div class="equation equation-small">min ½‖w‖² + C Σ(ξ<sub>i</sub> + ξ<sub>i</sub>*)</div>
+        </article>
+        <article class="math-card">
+          <span class="math-label">03 / STANDARDIZATION</span>
+          <div class="equation">z<sub>j</sub> = (x<sub>j</sub> − μ<sub>j</sub>) / σ<sub>j</sub></div>
+          <p>The SVR pipeline learns each feature’s mean and scale from its training fold before applying the RBF kernel.</p>
+          <div class="equation equation-small">K(z, z′) = exp(−γ‖z − z′‖²)</div>
+        </article>
+        <article class="math-card math-card-wide output-card">
+          <span class="math-label">04 / SERVED OUTPUT</span>
+          <div class="equation equation-large">m̂ = max(1.0, f(x))</div>
+          <p>The multiplier has no currency units. For a base fare <code>F<sub>0</sub></code>, an illustrative fare is <code>F ≈ F<sub>0</sub> × m̂</code>. The floor is applied by the Flask app.</p>
+        </article>
+      </div>
+      <p class="math-footnote">Notation: <code>y</code> is the observed target, <code>f(x)</code> is a model prediction, <code>ξ</code> are slack variables, <code>C</code> controls error penalties and <code>γ</code> controls the RBF distance scale.</p>
+    </section>
+
+    <section class="section graphs-section" id="graphs" aria-labelledby="graphs-title">
+      <div class="section-rail"><span>05</span><span class="rail-line"></span><span>THE GRAPHS</span></div>
+      <div class="section-content">
+        <div class="section-heading-row graph-heading-row">
+          <div>
+            <p class="eyebrow"><span class="eyebrow-dot"></span> LOOK INSIDE THE SAVED ARTIFACTS</p>
+            <h2 id="graphs-title">Watch the curve<br>change with the city.</h2>
+          </div>
+          <p class="section-aside">These are live predictions from the bundled model files, not hand-drawn scores. Hold the weather context steady and sweep the demand-to-supply ratio.</p>
+        </div>
+        <div class="chart-card">
+          <div class="chart-head">
+            <div><p class="chart-kicker">MODEL RESPONSE / ACTUAL INFERENCE</p><h3>Estimated multiplier by demand pressure</h3></div>
+            <span class="chart-live"><i></i> LIVE MODEL OUTPUT</span>
+          </div>
+          <div class="chart-controls">
+            <label class="chart-range" for="curve-supply"><span>Drivers held available</span><output id="curve-supply-out" for="curve-supply">50</output><input id="curve-supply" type="range" min="10" max="50" step="1" value="50"></label>
+            <label class="chart-range" for="curve-temp"><span>Temperature held steady</span><output id="curve-temp-out" for="curve-temp">22 °C</output><input id="curve-temp" type="range" min="-5" max="40" step="1" value="22"></label>
+            <div class="chart-toggle-group"><span>Rain</span><div class="segmented-control" role="group" aria-label="Rain context"><button type="button" class="selected" data-rain="0" aria-pressed="true">Dry</button><button type="button" data-rain="1" aria-pressed="false">Rain</button></div></div>
+            <div class="chart-toggle-group"><span>Day type</span><div class="segmented-control" role="group" aria-label="Day type"><button type="button" class="selected" data-weekend="0" aria-pressed="true">Weekday</button><button type="button" data-weekend="1" aria-pressed="false">Weekend</button></div></div>
+          </div>
+          <div class="chart-legend" id="curve-legend" aria-label="Chart series legend"></div>
+          <div class="chart-wrap">
+            <svg id="curve-chart" class="curve-chart" viewBox="0 0 900 420" role="img" aria-label="Model response curves across demand-to-supply ratios"></svg>
+            <div id="curve-tooltip" class="curve-tooltip" role="status" aria-live="polite" hidden></div>
+          </div>
+          <div class="chart-axis-foot"><span>DEMAND / AVAILABLE SUPPLY →</span><span>Each curve uses saved model predictions; outputs are floored at 1.0×.</span></div>
+          <p id="curve-message" class="chart-message" role="status">Loading saved model curves…</p>
+        </div>
+
+        <div class="insight-row">
+          <article class="importance-card">
+            <div class="importance-heading"><div><p class="chart-kicker">TREE MODEL / RELATIVE SPLIT GAIN</p><h3>What the tree leaned on</h3></div><span class="importance-symbol">↗</span></div>
+            <p class="importance-copy">Impurity-based feature importance from the saved decision tree, shown as a share of total importance. Useful for inspection — not a causal effect.</p>
+            <div id="importance-chart" class="importance-chart" aria-live="polite"><p class="chart-message">Loading tree feature importances…</p></div>
+            <p class="chart-footnote">An importance value is model-specific. It does not mean that changing a feature by 1 unit changes the multiplier by that amount.</p>
+          </article>
+          <aside class="insight-note">
+            <span class="note-symbol" aria-hidden="true">↯</span>
+            <p class="eyebrow">HOW TO READ THESE</p>
+            <h3>A curve is not a guarantee.</h3>
+            <p>The plotted range stays within the GUI's approximate training support (ratio 0.20–1.86). Saved models can behave unpredictably outside it; the app raises a caution for low supply or out-of-range ratios.</p>
+            <a href="#limits">See the project limits <span aria-hidden="true">↘</span></a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics-section" aria-labelledby="metrics-title">
+      <div class="metrics-intro">
+        <p class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> MODEL EVALUATION</p>
+        <h2 id="metrics-title">Good predictions<br>need a scorecard.</h2>
+        <p>The notebooks calculate these on both train and test data. The test values are the ones to use when judging generalization.</p>
+      </div>
+      <div class="metrics-grid">
+        <article class="metric-card"><span class="metric-symbol">Σ²</span><h3>Mean squared error</h3><code>MSE = (1/n) Σ(yᵢ − ŷᵢ)²</code><p>Squares errors, so large misses count more.</p><span class="metric-direction">LOWER IS BETTER ↓</span></article>
+        <article class="metric-card"><span class="metric-symbol">√</span><h3>Root mean squared error</h3><code>RMSE = √MSE</code><p>Same units as the target multiplier; still sensitive to outliers.</p><span class="metric-direction">LOWER IS BETTER ↓</span></article>
+        <article class="metric-card"><span class="metric-symbol">|·|</span><h3>Mean absolute error</h3><code>MAE = (1/n) Σ|yᵢ − ŷᵢ|</code><p>Average absolute miss — easy to explain in target units.</p><span class="metric-direction">LOWER IS BETTER ↓</span></article>
+        <article class="metric-card"><span class="metric-symbol">R²</span><h3>Coefficient of determination</h3><code>R² = 1 − SS<sub>res</sub> / SS<sub>tot</sub></code><p>1 is perfect; 0 matches predicting the test mean; negative is worse.</p><span class="metric-direction">HIGHER IS BETTER ↑</span></article>
+      </div>
+      <div class="metric-definition"><span>SS<sub>res</sub> = Σ(yᵢ − ŷᵢ)²</span><span>SS<sub>tot</sub> = Σ(yᵢ − ȳ)²</span><span>ŷ = predicted value</span></div>
+    </section>
+
+    <section class="section limits-section" id="limits" aria-labelledby="limits-title">
+      <div class="section-rail"><span>06</span><span class="rail-line"></span><span>READ THIS FIRST</span></div>
+      <div class="limits-content">
+        <div>
+          <p class="eyebrow"><span class="eyebrow-dot"></span> TRANSPARENCY, NOT HYPE</p>
+          <h2 id="limits-title">What this project<br>can — and cannot — tell you.</h2>
+        </div>
+        <div class="limit-list">
+          <article><span>01</span><div><h3>The source CSV is not included</h3><p><code>pricing_dataset.csv</code> is referenced by the notebooks but is absent from this repository. That means this guide does not invent sample counts, benchmark scores, or historical trend charts.</p></div></article>
+          <article><span>02</span><div><h3>The chart is model inference, not test performance</h3><p>The response curves are generated from the saved model artifacts at selected input values. They do not show the model against actual held-out observations.</p></div></article>
+          <article><span>03</span><div><h3>Prediction is not causation</h3><p>Feature importance and model curves describe learned associations in the training data. They do not prove that rain, demand or driver supply causes a specific price change.</p></div></article>
+          <article><span>04</span><div><h3>Watch the input range and the target</h3><p>The app warns when demand/supply is outside roughly 0.20–1.86 or supply is below 5. It floors outputs at 1.0×, while the noisy target and real-world fairness constraints remain important caveats.</p></div></article>
+          <article><span>05</span><div><h3>Saved models depend on their software environment</h3><p>The bundled artifacts carry metadata from different scikit-learn versions, so loading may show compatibility warnings. Reproducible deployment means retraining and saving all estimators in one consistent environment.</p></div></article>
+        </div>
+      </div>
+      <div class="dataset-banner"><div class="dataset-icon" aria-hidden="true">CSV</div><div><strong>Want to reproduce the notebook metrics?</strong><p>Add the original <code>pricing_dataset.csv</code> beside the notebook or training script, then run the notebook's preprocessing and evaluation cells.</p></div><a href="#run-it">Run instructions <span aria-hidden="true">↗</span></a></div>
+    </section>
+
+    <section class="lab-section" id="lab" aria-labelledby="lab-title">
+      <div class="lab-photo" role="img" aria-label="City traffic at dusk"></div>
+      <div class="lab-scrim"></div>
+      <div class="lab-content">
+        <div class="lab-intro">
+          <p class="eyebrow eyebrow-light"><span class="eyebrow-dot"></span> INTERACTIVE SANDBOX</p>
+          <h2 id="lab-title">Change the signals.<br><em>See what moves.</em></h2>
+          <p>Adjust a scenario and the Flask app will ask each saved model for a fresh estimate.</p>
+          <div class="lab-hint"><span aria-hidden="true">✳</span><span>Try 70 requests, 35 drivers, rain, then switch between the three model families.</span></div>
+        </div>
+        <div class="lab-panel">
+          <div class="lab-panel-head"><div><span class="panel-kicker">SCENARIO BUILDER</span><h3>One zone · one hour</h3></div><span class="panel-live"><i></i> READY</span></div>
+          <form id="predict-form" autocomplete="off">
+            <label class="lab-select-label" for="model-select">Model to inspect</label>
+            <select id="model-select" name="model">
+              {% for model in models %}<option value="{{ model.key }}">{{ model.label }}</option>{% endfor %}
+            </select>
+            <div class="lab-control-grid">
+              <label class="lab-range" for="demand"><span>Ride requests</span><output id="demand-out" for="demand">32</output><input id="demand" name="demand" type="range" min="0" max="100" step="1" value="32"></label>
+              <label class="lab-range" for="supply"><span>Available drivers</span><output id="supply-out" for="supply">50</output><input id="supply" name="supply" type="range" min="1" max="100" step="1" value="50"></label>
+              <label class="lab-range" for="temp_c"><span>Temperature</span><output id="temp_c-out" for="temp_c">22 °C</output><input id="temp_c" name="temp_c" type="range" min="-20" max="45" step="0.5" value="22" data-unit=" °C"></label>
+              <label class="lab-select-label" for="day_of_week">Day of week
+                <select id="day_of_week" name="day_of_week">
+                  <option value="0">Monday</option><option value="1">Tuesday</option><option value="2">Wednesday</option><option value="3">Thursday</option><option value="4">Friday</option><option value="5">Saturday</option><option value="6">Sunday</option>
+                </select>
+              </label>
+            </div>
+            <fieldset class="lab-weather"><legend>Weather context</legend><div class="segmented-control" role="radiogroup" aria-label="Weather context">
+              <label><input type="radio" name="rain" value="0" checked><span>Dry</span></label>
+              <label><input type="radio" name="rain" value="1"><span>Rain</span></label>
+            </div></fieldset>
+          </form>
+          <div class="prediction-output" aria-live="polite">
+            <div class="prediction-main"><span class="result-label">ESTIMATED MULTIPLIER</span><div class="prediction-reading"><span>×</span><strong id="prediction-value">—</strong></div><p id="prediction-detail">Preparing a prediction…</p></div>
+            <div class="prediction-meter" aria-label="Multiplier scale from 1.0 to 1.8"><div id="prediction-fill"></div></div>
+            <div class="prediction-compare-head"><span>COMPARE SAVED MODELS</span><button type="button" class="code-link" id="lab-code-open">View code ↗</button></div>
+            <ul class="prediction-compare" id="prediction-compare"></ul>
+            <p id="prediction-warning" class="prediction-warning" role="status" hidden></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="run-section" id="run-it" aria-labelledby="run-title">
+      <div class="run-heading"><div><p class="eyebrow"><span class="eyebrow-dot"></span> REPRODUCE THE PROJECT</p><h2 id="run-title">Run the models<br>on your machine.</h2></div><p>The GUI loads saved model files and does not need the CSV. Training and notebook evaluation do.</p></div>
+      <div class="run-grid">
+        <article class="run-card"><span class="run-step">01 / ENVIRONMENT</span><h3>Install the GUI dependencies</h3><pre><code>python -m pip install flask numpy pandas joblib scikit-learn</code></pre></article>
+        <article class="run-card"><span class="run-step">02 / LAUNCH</span><h3>Start the interactive guide</h3><pre><code>python ml-gui/ML_gui/gui/app.py</code></pre></article>
+        <article class="run-card"><span class="run-step">03 / TRAINING</span><h3>Supply the source data</h3><p>Place <code>pricing_dataset.csv</code> beside the relevant notebook or script before running its training cells.</p></article>
+      </div>
     </section>
   </main>
 
+  <footer class="site-footer">
+    <a class="brand brand-footer" href="#top"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span>surge<span class="brand-light">lab</span></span></a>
+    <p>A transparent walkthrough of a small machine-learning project.</p>
+    <a href="#top">Back to top ↑</a>
+  </footer>
+
   <dialog id="code-dialog" class="code-dialog" aria-labelledby="code-title">
-    <header class="code-head">
-      <h2 id="code-title">Model code</h2>
-      <button type="button" class="btn" id="code-close">Close</button>
-    </header>
-
-    <div class="code-tabs">
-      {% for m in models %}
-      <button type="button" class="btn tab" data-key="{{ m.key }}" aria-pressed="false">{{ m.label }}</button>
-      {% endfor %}
-    </div>
-
-    <div class="code-meta">
-      <span id="code-file" class="code-file"></span>
-      <button type="button" class="btn" id="code-copy">Copy</button>
-    </div>
-
-    <pre class="code-body" tabindex="0"><code id="code-text"></code></pre>
+    <div class="dialog-head"><div><p class="panel-kicker">IMPLEMENTATION / SOURCE</p><h2 id="code-title">Inspect the training code</h2></div><button type="button" id="code-close" class="dialog-close" aria-label="Close source code dialog">×</button></div>
+    <div class="code-tabs" id="code-tabs">{% for model in models %}<button type="button" class="code-tab" data-key="{{ model.key }}" aria-pressed="false">{{ model.label }}</button>{% endfor %}</div>
+    <div class="code-file-row"><span id="code-file">Select a model</span><button type="button" id="code-copy" class="copy-button">Copy</button></div>
+    <pre class="code-body" tabindex="0"><code id="code-text">Choose a model to view its source.</code></pre>
   </dialog>
 
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='project.js') }}" defer></script>
 </body>
 </html>
